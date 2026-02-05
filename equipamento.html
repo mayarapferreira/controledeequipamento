@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Equipamentos - Firebase</title>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            padding: 20px; 
+            background: #f0f2f5; 
+            color: #333;
+        }
+        .container { 
+            max-width: 1000px; 
+            margin: auto; 
+            background: white; 
+            padding: 30px; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); 
+        }
+        h2 { color: #007bff; margin-top: 0; }
+        
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+        
+        input { 
+            flex: 1;
+            padding: 15px; 
+            font-size: 1.1em; 
+            border: 2px solid #ddd; 
+            border-radius: 6px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+        
+        input:focus { border-color: #007bff; }
+
+        button {
+            padding: 0 25px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        button:hover { background-color: #0056b3; }
+
+        table { 
+            width: 100%; 
+            border-collapse: collapse; 
+            margin-top: 10px; 
+        }
+        
+        th, td { 
+            border-bottom: 1px solid #eee; 
+            padding: 15px; 
+            text-align: left; 
+        }
+        
+        th { 
+            background-color: #f8f9fa; 
+            color: #555; 
+            text-transform: uppercase;
+            font-size: 0.85em;
+            letter-spacing: 1px;
+        }
+        
+        .status-uso { 
+            background: #ffebe9; 
+            color: #d9534f; 
+            padding: 4px 8px; 
+            border-radius: 4px; 
+            font-size: 0.9em; 
+            font-weight: bold; 
+        }
+        
+        .status-disp { 
+            background: #e6fffa; 
+            color: #28a745; 
+            padding: 4px 8px; 
+            border-radius: 4px; 
+            font-size: 0.9em; 
+            font-weight: bold; 
+        }
+
+        .empty-msg {
+            text-align: center;
+            padding: 20px;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Scanner de Equipamentos</h2>
+    <p>Use o leitor de código de barras ou digite manualmente o ID do equipamento.</p>
+    
+    <div class="search-box">
+        <input type="text" id="barcodeInput" placeholder="Escaneie ou digite o código..." autofocus>
+        <button id="btnProcessar">REGISTRAR</button>
+    </div>
+
+    <h3>Histórico de Movimentações</h3>
+    <table id="historicoTable">
+        <thead>
+            <tr>
+                <th>Equipamento ID</th>
+                <th>Data/Hora Saída</th>
+                <th>Data/Hora Entrada</th>
+                <th>Status Atual</th>
+            </tr>
+        </thead>
+        <tbody>
+            </tbody>
+    </table>
+</div>
+
+<script type="module">
+    // Importação dos módulos do Firebase
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getFirestore, collection, addDoc, query, where, getDocs, updateDoc, doc, onSnapshot, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // Suas configurações do Firebase
+    const firebaseConfig = {
+        apiKey: "AIzaSyDipbW5jErSuPaXvylqasKQFKVRHdIp3e4",
+        authDomain: "controleequipamentos-58287.firebaseapp.com",
+        projectId: "controleequipamentos-58287",
+        storageBucket: "controleequipamentos-58287.firebasestorage.app",
+        messagingSenderId: "800843449093",
+        appId: "1:800843449093:web:c33d850f865b6dba5dad6c"
+    };
+
+    // Inicializa o Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const input = document.getElementById('barcodeInput');
+    const btn = document.getElementById('btnProcessar');
+
+    // Função Principal para Processar Entrada/Saída
+    async function processarLeitura() {
+        const id = input.value.trim();
+        if (id === "") return;
+
+        input.value = ''; // Limpa o campo imediatamente para agilizar
+        input.focus();
+
+        try {
+            // Busca se existe uma movimentação aberta (sem data de entrada) para este item
+            const q = query(
+                collection(db, "movimentacoes"), 
+                where("equipamentoID", "==", id), 
+                where("dataEntrada", "==", null)
+            );
+            
+            const querySnapshot = await getDocs(q);
+
+            if (querySnapshot.empty) {
+                // Se não há registro aberto, cria uma nova SAÍDA
+                await addDoc(collection(db, "movimentacoes"), {
+                    equipamentoID: id,
+                    dataSaida: new Date(),
+                    dataEntrada: null,
+                    status: "EM USO"
+                });
+                console.log("Saída registrada para: " + id);
+            } else {
+                // Se encontrou registro aberto, atualiza para ENTRADA
+                const docId = querySnapshot.docs[0].id;
+                const docRef = doc(db, "movimentacoes", docId);
+                
+                await updateDoc(docRef, {
+                    dataEntrada: new Date(),
+                    status: "DISPONÍVEL"
+                });
+                console.log("Entrada registrada para: " + id);
+            }
+        } catch (error) {
+            console.error("Erro ao processar:", error);
+            alert("Erro ao salvar no banco de dados. Verifique sua conexão.");
+        }
+    }
+
+    // Gatilho: Tecla Enter
+    input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') processarLeitura();
+    });
+
+    // Gatilho: Clique no Botão
+    btn.addEventListener('click', processarLeitura);
+
+    // Atualização da Tabela em Tempo Real (Real-time Listener)
+    onSnapshot(query(collection(db, "movimentacoes"), orderBy("dataSaida", "desc")), (snapshot) => {
+        const tbody = document.querySelector("#historicoTable tbody");
+        tbody.innerHTML = "";
+
+        if (snapshot.empty) {
+            tbody.innerHTML = '<tr><td colspan="4" class="empty-msg">Nenhuma movimentação registrada.</td></tr>';
+            return;
+        }
+
+        snapshot.forEach((doc) => {
+            const data = doc.data();
+            const dataSaidaStr = data.dataSaida ? data.dataSaida.toDate().toLocaleString('pt-BR') : '-';
+            const dataEntradaStr = data.dataEntrada ? data.dataEntrada.toDate().toLocaleString('pt-BR') : '-';
+            const statusClass = data.status === 'EM USO' ? 'status-uso' : 'status-disp';
+
+            const row = `
+                <tr>
+                    <td><strong>${data.equipamentoID}</strong></td>
+                    <td>${dataSaidaStr}</td>
+                    <td>${dataEntradaStr}</td>
+                    <td><span class="${statusClass}">${data.status}</span></td>
+                </tr>
+            `;
+            tbody.innerHTML += row;
+        });
+    });
+</script>
+
+</body>
+</html>
